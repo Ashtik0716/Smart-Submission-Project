@@ -2,7 +2,7 @@ import { parseRequirements } from "./parser.js";
 import { reconcileFormats } from "./formats.js";
 import { getFileInfo, checkFile, formatBytes, countPdfPages, readImageSize } from "./analyzer.js";
 import { buildFileName } from "./renamer.js";
-import { convertImage, pickImageTarget } from "./converter.js";
+import { convertImage, pickImageTarget, pickPdfConverter } from "./converter.js";
 
 // ---------- Runs INSIDE the webpage ----------
 // Must be fully self-contained: no outside variables or functions.
@@ -256,9 +256,12 @@ function renderResults(fields) {
 
             let convertHtml = "";
             if (currentInfo && fmt.allowed && !fmt.allowed.includes(currentInfo.extension)) {
-                const target = pickImageTarget(currentInfo.extension, fmt.allowed);
-                if (target)
-                    convertHtml = `<button class="btn-secondary convert-btn" data-target="${target}">Convert to ${target.toUpperCase()}</button>`;
+                const imageTarget = pickImageTarget(currentInfo.extension, fmt.allowed);
+                if (imageTarget) {
+                    convertHtml = `<button class="btn-secondary convert-btn" data-target="${imageTarget}">Convert to ${imageTarget.toUpperCase()}</button>`;
+                } else if (fmt.allowed.includes("pdf") && pickPdfConverter(currentInfo.extension)) {
+                    convertHtml = `<button class="btn-secondary convert-btn" data-target="pdf">Convert to PDF</button>`;
+                }
             }
 
             return `
@@ -293,7 +296,12 @@ resultsEl.addEventListener("click", async (e) => {
     btn.disabled = true;
     btn.textContent = "Converting…";
 
-    const result = await convertImage(currentFile, btn.dataset.target);
+    const target = btn.dataset.target;
+    const result = target === "pdf"
+        ? await pickPdfConverter(currentInfo.extension)(currentFile)
+        : await convertImage(currentFile, target);
+
+
     if (result.error) {
         fileInfoEl.textContent = `Conversion failed: ${result.error}`;
         renderResults(lastFields);
@@ -302,10 +310,10 @@ resultsEl.addEventListener("click", async (e) => {
 
     await loadFile(result.file, ` · converted from ${originalFile.name}`);
 
-    // Validate: if the converted image can't be decoded, revert to the original
-    if (currentInfo.imageError) {
-        const reason = currentInfo.imageError;
+    // Validate: if the converted file can't be read back, revert to the original
+    const readError = currentInfo.imageError || currentInfo.pageError;
+    if (readError) {
         await loadFile(originalFile);
-        fileInfoEl.textContent = `Conversion produced an unreadable file (${reason}). Original kept.`;
+        fileInfoEl.textContent = `Conversion produced an unreadable file (${readError}). Original kept.`;
     }
 });
