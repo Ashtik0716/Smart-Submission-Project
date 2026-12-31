@@ -113,6 +113,8 @@ const fileInfoEl = document.getElementById("file-info");
 // State: remember the last scan and the chosen file so we can re-render
 let lastFields = [];
 let currentInfo = null;
+let convertError = "";   // last conversion error, shown next to the Convert button
+
 const ICON = { pass: "✓", fail: "✗", unknown: "?" };
 
 // What the user typed for each naming token, kept across re-renders
@@ -264,6 +266,9 @@ function renderResults(fields) {
                 }
             }
 
+            if (convertHtml && convertError)
+                convertHtml += `<p class="check fail">✗ ${escapeHtml(convertError)}</p>`;
+
             return `
       <section class="card">
         <p class="label">Field ${f.index + 1}${f.required ? " · required" : " · optional"}${f.visible ? "" : " · custom upload button"}</p>
@@ -303,17 +308,17 @@ resultsEl.addEventListener("click", async (e) => {
 
 
     if (result.error) {
-        fileInfoEl.textContent = `Conversion failed: ${result.error}`;
+        convertError = result.error;      // shown under the button after re-render
         renderResults(lastFields);
         return;
     }
-
+    convertError = "";
     await loadFile(result.file, ` · converted from ${originalFile.name}`);
 
-    // Validate: if the converted file can't be read back, revert to the original
     const readError = currentInfo.imageError || currentInfo.pageError;
     if (readError) {
         await loadFile(originalFile);
-        fileInfoEl.textContent = `Conversion produced an unreadable file (${readError}). Original kept.`;
+        convertError = `Conversion produced an unreadable file (${readError}). Original kept.`;
+        renderResults(lastFields);
     }
 });
