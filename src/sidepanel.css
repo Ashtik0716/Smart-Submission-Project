@@ -118,3 +118,16 @@ body {
 .check.pass { color: #34d399; }      /* green */
 .check.fail { color: #f87171; }      /* red */
 .check.unknown { color: var(--muted); }
+
+.naming { margin: 8px 0; }
+.name-input {
+  width: 100%;
+  margin: 3px 0;
+  padding: 7px 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+.name-input:focus { outline: none; border-color: var(--accent); }
