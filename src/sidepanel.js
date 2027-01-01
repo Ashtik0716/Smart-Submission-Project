@@ -3,6 +3,8 @@ import { reconcileFormats } from "./formats.js";
 import { getFileInfo, checkFile, formatBytes, countPdfPages, readImageSize } from "./analyzer.js";
 import { buildFileName } from "./renamer.js";
 import { convertImage, pickImageTarget, pickPdfConverter, compressPdfLight } from "./converter.js";
+import { renderPdfToJpegs } from "./pdfrender.js";
+import { compressPdfStrong } from "./compressor.js";
 
 // ---------- Runs INSIDE the webpage ----------
 // Must be fully self-contained: no outside variables or functions.
@@ -114,7 +116,10 @@ const fileInfoEl = document.getElementById("file-info");
 let lastFields = [];
 let currentInfo = null;
 let convertError = "";   // last conversion error, shown next to the Convert button
-let compressNote = ""; 
+let compressNote = "";
+
+const IS_PREMIUM = true;   // placeholder: a backend license check replaces this in Milestone 7
+let progressText = "";
 
 const ICON = { pass: "✓", fail: "✗", unknown: "?" };
 
@@ -274,6 +279,13 @@ function renderResults(fields) {
                 convertHtml = `<button class="btn-secondary convert-btn" data-target="compress">Compress PDF</button>`;
             }
 
+            if (currentInfo && currentInfo.extension === "pdf" && IS_PREMIUM
+                && (!fmt.allowed || fmt.allowed.includes("pdf"))
+                && req.maxSizeBytes !== null && currentInfo.sizeBytes > req.maxSizeBytes) {
+                convertHtml += `<button class="btn-secondary convert-btn" data-target="rasterize" data-limit="${req.maxSizeBytes}">Compress harder (rasterize pages)</button>
+                  <p class="muted">Pages become images: text can no longer be selected or searched.</p>`;
+            }
+
             if (convertHtml && convertError)
                 convertHtml += `<p class="check fail">✗ ${escapeHtml(convertError)}</p>`;
 
@@ -322,6 +334,15 @@ resultsEl.addEventListener("click", async (e) => {
         }
     } else if (target === "pdf") {
         result = await pickPdfConverter(currentInfo.extension)(currentFile);
+    } else if (target === "rasterize") {
+        const before = currentFile.size;
+        result = await compressPdfStrong(currentFile, Number(btn.dataset.limit),
+            (t) => (fileInfoEl.textContent = t));
+        if (!result.error) {
+            compressNote = result.unchanged
+                ? " · rasterizing could not make it smaller"
+                : ` · rasterized ${formatBytes(before)} → ${formatBytes(result.file.size)} at quality ${result.quality}${result.met ? "" : " (still over the limit)"}`;
+        }
     } else {
         result = await convertImage(currentFile, target);
     }
@@ -332,12 +353,41 @@ resultsEl.addEventListener("click", async (e) => {
         return;
     }
     convertError = "";
-    await loadFile(result.file, target === "compress" ? compressNote : ` · converted from ${originalFile.name}`);
-
+    await loadFile(result.file, (target === "compress" || target === "rasterize") ? compressNote : ` · converted from ${originalFile.name}`);
     const readError = currentInfo.imageError || currentInfo.pageError;
     if (readError) {
         await loadFile(originalFile);
         convertError = `Conversion produced an unreadable file (${readError}). Original kept.`;
         renderResults(lastFields);
+    }
+});
+
+// TEMPORARY: proves PDF.js works. Remove after Step 3.
+fileInfoEl.addEventListener("dblclick", async () => {
+    if (!currentFile || currentInfo.extension !== "pdf") return;
+    const r = await renderPdfToJpegs(currentFile, 0.6);
+    fileInfoEl.textContent = r.error
+        ? `Render failed: ${r.error}`
+        : `Rendered ${r.pages.length} page(s): ` +
+        r.pages.map((p) => formatBytes(p.bytes.length)).join(", ");
+});
+
+document.getElementById("test-render").addEventListener("click", async () => {
+    if (!currentFile || currentInfo.extension !== "pdf") {
+        fileInfoEl.textContent = "Pick a PDF first.";
+        return;
+    }
+    const before = currentFile.size;
+    const limit = 2 * 1024 * 1024; // test limit: 2 MB
+    const r = await compressPdfStrong(currentFile, limit, (t) => (fileInfoEl.textContent = t));
+    if (r.error) {
+        fileInfoEl.textContent = `Compression failed: ${r.error}`;
+    } else if (r.unchanged) {
+        fileInfoEl.textContent = `No smaller result possible (${formatBytes(before)}), original kept.`;
+    } else {
+        fileInfoEl.textContent =
+            `${formatBytes(before)} → ${formatBytes(r.file.size)} at quality ${r.quality}` +
+            ` · ${r.met ? "meets" : "still over"} the 2 MB test limit` +
+            ` · tried: ${r.attempts.map((a) => `${a.quality}=${formatBytes(a.size)}`).join(", ")}`;
     }
 });
