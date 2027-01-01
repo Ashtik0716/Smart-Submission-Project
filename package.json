@@ -5,12 +5,16 @@
   "scripts": {
     "test": "node --test \"tests/**/*.test.js\"",
     "build": "vite build",
-    "build:watch": "vite build --watch"
+    "build:watch": "vite build --watch",
+    "backend": "node backend/server.js"
   },
   "devDependencies": {
     "vite": "^8.3.8"
   },
   "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   }
