@@ -141,3 +141,23 @@ export function pickPdfConverter(sourceExt) {
   if (sourceExt === "txt") return textToPdf;
   return null;
 }
+
+// Lossless re-save: drops metadata and uses compressed object streams.
+// Returns { file, savedBytes } or { error }. The result may be no smaller.
+export async function compressPdfLight(file) {
+  try {
+    const pdf = await PDFDocument.load(await file.arrayBuffer());
+    pdf.setTitle(""); pdf.setAuthor(""); pdf.setSubject("");
+    pdf.setKeywords([]); pdf.setProducer(""); pdf.setCreator("");
+    const bytes = await pdf.save({ useObjectStreams: true });
+
+    // Keep the original if we made it bigger
+    if (bytes.length >= file.size) return { file, savedBytes: 0 };
+    return {
+      file: new File([bytes], file.name, { type: "application/pdf", lastModified: Date.now() }),
+      savedBytes: file.size - bytes.length,
+    };
+  } catch (err) {
+    return { error: err.message };
+  }
+}

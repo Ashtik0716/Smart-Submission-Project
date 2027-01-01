@@ -2,7 +2,7 @@ import { parseRequirements } from "./parser.js";
 import { reconcileFormats } from "./formats.js";
 import { getFileInfo, checkFile, formatBytes, countPdfPages, readImageSize } from "./analyzer.js";
 import { buildFileName } from "./renamer.js";
-import { convertImage, pickImageTarget, pickPdfConverter } from "./converter.js";
+import { convertImage, pickImageTarget, pickPdfConverter, compressPdfLight } from "./converter.js";
 
 // ---------- Runs INSIDE the webpage ----------
 // Must be fully self-contained: no outside variables or functions.
@@ -114,6 +114,7 @@ const fileInfoEl = document.getElementById("file-info");
 let lastFields = [];
 let currentInfo = null;
 let convertError = "";   // last conversion error, shown next to the Convert button
+let compressNote = ""; 
 
 const ICON = { pass: "✓", fail: "✗", unknown: "?" };
 
@@ -173,6 +174,7 @@ fileInput.addEventListener("change", () => {
     const file = fileInput.files[0];
     if (!file) return;
     originalFile = file;
+    convertError = "";
     loadFile(file);
 });
 
@@ -266,8 +268,15 @@ function renderResults(fields) {
                 }
             }
 
+            if (!convertHtml && currentInfo && currentInfo.extension === "pdf"
+                && (!fmt.allowed || fmt.allowed.includes("pdf"))
+                && req.maxSizeBytes !== null && currentInfo.sizeBytes > req.maxSizeBytes) {
+                convertHtml = `<button class="btn-secondary convert-btn" data-target="compress">Compress PDF</button>`;
+            }
+
             if (convertHtml && convertError)
                 convertHtml += `<p class="check fail">✗ ${escapeHtml(convertError)}</p>`;
+
 
             return `
       <section class="card">
@@ -302,10 +311,20 @@ resultsEl.addEventListener("click", async (e) => {
     btn.textContent = "Converting…";
 
     const target = btn.dataset.target;
-    const result = target === "pdf"
-        ? await pickPdfConverter(currentInfo.extension)(currentFile)
-        : await convertImage(currentFile, target);
-
+    let result;
+    if (target === "compress") {
+        const before = currentFile.size;
+        result = await compressPdfLight(currentFile);
+        if (!result.error) {
+            compressNote = result.savedBytes > 0
+                ? ` · compressed ${formatBytes(before)} → ${formatBytes(result.file.size)}`
+                : " · already optimized, no lossless saving possible";
+        }
+    } else if (target === "pdf") {
+        result = await pickPdfConverter(currentInfo.extension)(currentFile);
+    } else {
+        result = await convertImage(currentFile, target);
+    }
 
     if (result.error) {
         convertError = result.error;      // shown under the button after re-render
@@ -313,7 +332,7 @@ resultsEl.addEventListener("click", async (e) => {
         return;
     }
     convertError = "";
-    await loadFile(result.file, ` · converted from ${originalFile.name}`);
+    await loadFile(result.file, target === "compress" ? compressNote : ` · converted from ${originalFile.name}`);
 
     const readError = currentInfo.imageError || currentInfo.pageError;
     if (readError) {
